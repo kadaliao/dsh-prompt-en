@@ -52,14 +52,17 @@ After installing, refresh the page once.
 
 ## Updates
 
-Each time you open the Vocabulary tab (in the right sidebar, or `/vocab`), the plugin checks whether a
-newer version of itself is out; opening it again within a minute reuses the answer, and nothing checks
-in the background. The check goes through Harness's own plugin manager, the same check as the Versions
-section in **Plugins**, and asks the npm registry only about this package. A newer version shows as a
-bar across the top of the tab. **Update** has Harness install it, after checking that it works with
-your Harness; if the install fails, the version you had is put back. While it updates, the tab closes,
-and it opens again once the new version is in. **Later** hides the bar for a day, **Skip this
-version** until the next one. Copies installed from a folder or from Git are not checked.
+The plugin checks whether a newer version of itself is out once when Harness starts (or the window
+reloads), and again each time you open the Vocabulary tab (in the right sidebar, or `/vocab`); opening
+it again within a minute reuses the answer, and nothing checks in the background. The check goes
+through Harness's own plugin manager, the same check as the Versions section in **Plugins**, and asks
+the npm registry only about this package. A newer version shows as **Update** at the right end of the
+Vocabulary entry on the right sidebar's new tab page (the same spot says when an update is running or
+has failed), and as a bar across the top of the tab. **Update** has Harness install it, after checking
+that it works with your Harness; if the install fails, the version you had is put back. While it
+updates, the tab closes, and it opens again once the new version is in. **Later** hides the reminder
+for a day, **Skip this version** until the next one. Copies installed from a folder or from Git are
+not checked.
 
 ## What you see
 
