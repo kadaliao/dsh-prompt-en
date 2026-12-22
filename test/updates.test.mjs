@@ -73,7 +73,7 @@ function version(v, extra = {}) {
   return { version: v, publishedAt: ago(2 * HOUR), tags: [], prerelease: false, bundle: true, ...extra };
 }
 
-function fakeRemote({ bundles, versions, update }) {
+function fakeRemote({ bundles, versions, update, listArity }) {
   const handlers = new Map();
   const calls = [];
   return {
@@ -89,7 +89,9 @@ function fakeRemote({ bundles, versions, update }) {
     listeners: (event) => handlers.get(event)?.size ?? 0,
     asked: () => calls.filter((c) => c[0] === 'listVersions').map((c) => c[1]),
     pluginManager: {
-      async listBundles() {
+      async listBundles(...args) {
+        // As Harness's client does, before anything is sent.
+        if (listArity !== undefined && args.length !== listArity) throw new Error(`client api: pluginManager/listBundles expected ${listArity} argument(s), got ${args.length}`);
         calls.push(['listBundles']);
         const value = typeof bundles === 'function' ? bundles() : bundles;
         return value instanceof Error ? { ok: false, error: { message: value.message } } : { ok: true, value };
@@ -252,7 +254,7 @@ test('opening again within a minute reuses the answer; after that it asks again'
   assert.equal(remote.asked().length, 2);
 });
 
-test('no timers: after the question on loading, hours pass without another', async (t) => {
+test('no timers: after the question on loading, hours pass without another while nobody comes back to the window', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const remote = fakeRemote({ bundles: installedSet, versions: newer, update: () => ({}) });
   start('@kadaliao/dsh-bots', remote);
@@ -263,6 +265,41 @@ test('no timers: after the question on loading, hours pass without another', asy
   t.mock.timers.tick(7 * HOUR);
   await settle();
   assert.equal(remote.calls.length, asked);
+});
+
+test('coming back to the window an hour on asks again, so a page left open hears of a new version', async () => {
+  const heard = new Map();
+  for (const target of [globalThis.window, globalThis.window.document]) {
+    target.addEventListener = (event, fn) => heard.set(event, fn);
+    target.removeEventListener = (event, fn) => heard.get(event) === fn && heard.delete(event);
+  }
+  const out = { '@kadaliao/dsh-bots': { status: 'listed', installed: '0.17.2', registry: null, attempts: [], omitted: 0, versions: [] } };
+  const remote = fakeRemote({ bundles: installedSet, versions: (name) => out[name], update: () => ({}) });
+  const p = start('@kadaliao/dsh-bots', remote);
+  await settle();
+  assert.equal(remote.asked().length, 1);
+  assert.equal(p.api.markOf(), null, 'nothing newer yet');
+  out['@kadaliao/dsh-bots'] = newer['@kadaliao/dsh-bots'];
+  clock.at += 30 * MINUTE;
+  heard.get('focus')();
+  await settle();
+  assert.equal(remote.asked().length, 1, 'half an hour on, the last answer stands');
+  clock.at += 31 * MINUTE;
+  globalThis.window.document.hidden = true;
+  heard.get('visibilitychange')();
+  await settle();
+  assert.equal(remote.asked().length, 1, 'a hidden tab does not ask');
+  globalThis.window.document.hidden = false;
+  heard.get('visibilitychange')();
+  await settle();
+  assert.equal(remote.asked().length, 2, 'shown again an hour on, it asks');
+  assert.equal(p.api.markOf(), 'offer', 'and the sidebar entry says 更新 without the view being opened');
+  assert.match(textOf(p.bar()), /有新版本 0\.18\.0/);
+  heard.get('focus')();
+  await settle();
+  assert.equal(remote.asked().length, 2, 'not again straight away');
+  p.dispose();
+  assert.equal(heard.size, 0, 'switching the plugin off stops listening');
 });
 
 const Glyph = ({ size }) => ({ type: 'glyph', props: { size }, children: [] });
@@ -331,6 +368,16 @@ test('the offer is the newest installable version that has been public for ten m
   assert.equal(api.choose(list([version('1.0.1', { publishedAt: undefined })]), NOW).version, '1.0.1', 'no date: offered');
   assert.equal(api.choose({ status: 'refused', problem: 'network', reason: 'x', attempts: [] }, NOW), undefined);
 });
+
+for (const listArity of [0, 1]) {
+  test(`a Harness whose listBundles takes ${listArity} argument(s) is asked, and the offer shows`, async () => {
+    const remote = fakeRemote({ bundles: installedSet, versions: newer, listArity });
+    const bots = start('@kadaliao/dsh-bots', remote);
+    await settle();
+    assert.deepEqual(remote.asked(), ['@kadaliao/dsh-bots']);
+    assert.match(textOf(bots.bar()), /0\.17\.2 → 0\.18\.0/);
+  });
+}
 
 test('a folder, Git or switched-off install is not asked about', async () => {
   for (const extra of [{ update: undefined, source: 'link:/somewhere' }, { update: 'git' }, { enabled: false }]) {
