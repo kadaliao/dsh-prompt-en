@@ -1708,6 +1708,9 @@ window.__ModuleLoader__.load({
             role: 'status',
             'aria-live': 'polite',
             'data-kadaliao-update': phase?.step ?? 'offer',
+            // The top row of the view while it shows: Harness on macOS has no title bar and moves the window by such
+            // rows, less the buttons in them. Does nothing in a browser or on Windows.
+            'data-window-drag': true,
             style: {
               display: 'flex',
               alignItems: 'center',
